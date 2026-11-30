@@ -22,7 +22,7 @@
 <div class="app">
 <header class="top">
  <div class="brand"><div class="logo">R2</div><div><div class="kicker">STUDIO NIKO / AUDIO MACHINES</div><h1>RAVE <span>GENERATOR 2</span></h1><div class="subtitle">909 RHYTHM ENGINE · ACID SYNTH · HARDWARE FEEL</div></div></div>
- <div class="topright"><span class="chip"><span class="dot" id="audioDot"></span><b id="engineStatus">AUDIO EN VEILLE</b></span><span class="chip">WAV FIX <b>V2.1</b></span><button class="gearbtn" id="btnHelp" type="button" aria-label="Afficher l'aide">? AIDE</button></div>
+ <div class="topright"><span class="chip"><span class="dot" id="audioDot"></span><b id="engineStatus">AUDIO EN VEILLE</b></span><span class="chip">AUDIO FIX <b>V2.2</b></span><button class="gearbtn" id="btnHelp" type="button" aria-label="Afficher l'aide">? AIDE</button></div>
 </header>
 <section class="panel transport" aria-label="Transport audio">
  <div class="transportMain"><button class="btn primary" id="playBtn" type="button">▶ PLAY</button><button class="btn" id="stopBtn" type="button">■ STOP</button><button class="btn" id="tapBtn" type="button">TAP</button></div>
@@ -155,13 +155,14 @@ function bassHit(a,step,when,duration,previousNote){const ctx=a.ctx,params=state
  cut.frequency.setValueAtTime(Math.min(15500,base+env),when);cut.frequency.exponentialRampToValueAtTime(Math.max(70,base*.65),when+Math.min(.3,effectiveDuration*.95));amp.gain.setValueAtTime(0,when);amp.gain.linearRampToValueAtTime(level,when+.006);amp.gain.setValueAtTime(level*.85,when+Math.min(.045,effectiveDuration*.35));amp.gain.exponentialRampToValueAtTime(.0001,when+effectiveDuration);
  o.connect(cut);cut.connect(amp);amp.connect(a.channels[11].gain);a.active.add(o);o.onended=()=>{a.active.delete(o);o.disconnect();cut.disconnect();amp.disconnect()};o.start(when);o.stop(when+effectiveDuration+.012)}
 function clickMetronome(a,when,isFirst){const ctx=a.ctx,o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.value=isFirst?1380:920;g.gain.setValueAtTime(.055,when);g.gain.exponentialRampToValueAtTime(.0001,when+.038);o.connect(g);g.connect(a.mixer);a.active.add(o);o.onended=()=>{a.active.delete(o);o.disconnect();g.disconnect()};o.start(when);o.stop(when+.04)}
-function fireStep(a,p,step,when,dt,prev){const pat=state.patterns[p],solo=state.tracks.some(t=>t.solo);for(let i=0;i<11;i++){const v=pat.drums[i][step];if(v&&!(state.tracks[i].mute||(solo&&!state.tracks[i].solo)))drumHit(a,i,when,v)}const bass=pat.bass[step];if(bass.on&&!(state.tracks[11].mute||(solo&&!state.tracks[11].solo)))bassHit(a,bass,when,dt,prev);if(state.metronome&&step%4===0)clickMetronome(a,when,step%16===0)}
+function fireStep(a,p,step,when,dt,prev){const pat=state.patterns[p],solo=state.tracks.some(t=>t.solo);for(let i=0;i<11;i++){const v=pat.drums[i][step];if(v&&!(state.tracks[i].mute||(solo&&!state.tracks[i].solo)))drumHit(a,i,when,v)}const bass=pat.bass[step];if(bass.on&&!(state.tracks[11].mute||(solo&&!state.tracks[11].solo)))bassHit(a,bass,when,dt,prev);if(state.metronome&&a.ctx===liveCtx&&step%4===0)clickMetronome(a,when,step%16===0)}
 async function initAudio(){if(!liveCtx){const C=window.AudioContext||window.webkitAudioContext;if(!C)throw Error('Web Audio non compatible avec ce navigateur');liveCtx=new C({latencyHint:'interactive'});audio=createAudio(liveCtx,liveCtx.destination);recordStream=liveCtx.createMediaStreamDestination();audio.analyser.connect(recordStream);$('engineStatus').textContent='ENGINE READY';$('audioDot').classList.add('live');$('audioStatus').textContent='READY';startMeter()}if(liveCtx.state==='suspended')await liveCtx.resume();return audio}
 function updatePlaybackUI(){const btn=$('playBtn');btn.textContent=isPlaying?'■ STOP':'▶ PLAY';btn.classList.toggle('running',isPlaying);$('transportStatus').textContent=isPlaying?'PLAYING':'STOPPED';$('modeStatus').textContent=state.songMode?'SONG CHAIN':'PATTERN LOOP';renderButtons()}
-async function play(){if(isPlaying){stop();return}try{await initAudio();isPlaying=true;session++;stepCursor=0;playhead=-1;playingPattern=-1;slotIndex=0;slotRepeats=0;patternAtStep=state.songMode?state.slots[0].pattern:state.selectedPattern;nextTime=liveCtx.currentTime+.065;updatePlaybackUI();schedulerId=setInterval(schedule,22);schedule();toast('Moteur audio démarré · session live active')}catch(err){toast('Audio : '+err.message,true)}}
+let playPending=false;
+async function play(){if(isPlaying||playPending){stop();return}playPending=true;const request=++session;try{await initAudio();if(request!==session)return;if(liveCtx.state!=='running')throw Error('Audio en veille : appuyez de nouveau sur PLAY');isPlaying=true;session++;stepCursor=0;playhead=-1;playingPattern=-1;slotIndex=0;slotRepeats=0;patternAtStep=state.songMode?state.slots[0].pattern:state.selectedPattern;nextTime=liveCtx.currentTime+.065;updatePlaybackUI();schedulerId=setInterval(schedule,22);schedule();toast('Moteur audio démarré · session live active')}catch(err){if(request===session)toast('Audio : '+err.message,true)}finally{playPending=false}}
 function stop(){if(schedulerId!==null){clearInterval(schedulerId);schedulerId=null}isPlaying=false;session++;playhead=-1;playingPattern=-1;if(audio){for(const src of audio.active){try{src.stop()}catch(e){}}audio.active.clear();audio.openHats=[]}updatePlaybackUI();document.querySelectorAll('.playhead').forEach(e=>e.classList.remove('playhead'));$('stepStatus').textContent='01 / '+LETTER[state.selectedPattern];$('positionIndicator').textContent='/ 01';for(let i=1;i<=8;i++)$('lamp'+i).classList.remove('on');if(selectedTab==='arrange')renderArrange()}
 function stepDuration(index){const base=60/state.bpm/4,s=state.swing/100*.42;return base*(index%2===0?1+s:1-s)}
-function schedule(){if(!isPlaying||!audio||liveCtx.state==='closed')return;let safety=0;while(nextTime<liveCtx.currentTime+.16&&safety++<24){if(stepCursor===0){if(state.songMode){patternAtStep=state.slots[slotIndex].pattern}else patternAtStep=state.selectedPattern}const p=patternAtStep,pat=state.patterns[p],s=stepCursor,when=nextTime,dt=stepDuration(s);const prevStep=(s-1+pat.length)%pat.length;const prev=pat.bass[prevStep].on?pat.bass[prevStep].note:null;fireStep(audio,p,s,when,dt,prev);
+function schedule(){if(!isPlaying||!audio||liveCtx.state!=='running')return;if(nextTime<liveCtx.currentTime-.04)nextTime=liveCtx.currentTime+.03;let safety=0;while(nextTime<liveCtx.currentTime+.16&&safety++<24){if(stepCursor===0){if(state.songMode){patternAtStep=state.slots[slotIndex].pattern}else patternAtStep=state.selectedPattern}const p=patternAtStep,pat=state.patterns[p],s=stepCursor,when=nextTime,dt=stepDuration(s);const prevStep=(s-1+pat.length)%pat.length;const prev=pat.bass[prevStep].on?pat.bass[prevStep].note:null;fireStep(audio,p,s,when,dt,prev);
  const token=session;setTimeout(()=>{if(token!==session||!isPlaying)return;const last=playhead,oldp=playingPattern;playhead=s;playingPattern=p; if(oldp!==p){renderButtons();if(selectedTab==='arrange')renderArrange()}$('stepStatus').textContent=String(s+1).padStart(2,'0')+' / '+LETTER[p];$('positionIndicator').textContent='/ '+String(s+1).padStart(2,'0');document.querySelectorAll('.playhead').forEach(e=>e.classList.remove('playhead'));if(p===state.selectedPattern){document.querySelectorAll(`[data-step="${s}"], [data-bassstep="${s}"]`).forEach(e=>e.classList.add('playhead'))}for(let i=1;i<=8;i++)$('lamp'+i).classList.toggle('on',i===Math.floor((s%16)/2)+1)},Math.max(0,(when-liveCtx.currentTime)*1000));
  nextTime+=dt;stepCursor++;if(stepCursor>=pat.length){stepCursor=0;if(state.songMode){slotRepeats++;if(slotRepeats>=state.slots[slotIndex].repeats){slotRepeats=0;slotIndex=(slotIndex+1)%8}}}}
 }
@@ -194,14 +195,14 @@ async function shareLastWav(){
  catch(e){if(e.name!=='AbortError')toast('Partage impossible : '+e.message,true)}
 }
 function wavBytes(buf){const channels=Math.min(2,buf.numberOfChannels),n=buf.length,bytes=new ArrayBuffer(44+n*channels*2),v=new DataView(bytes),sr=buf.sampleRate;let p=0;const str=(x)=>{for(let i=0;i<x.length;i++)v.setUint8(p++,x.charCodeAt(i))};str('RIFF');v.setUint32(p,36+n*channels*2,true);p+=4;str('WAVE');str('fmt ');v.setUint32(p,16,true);p+=4;v.setUint16(p,1,true);p+=2;v.setUint16(p,channels,true);p+=2;v.setUint32(p,sr,true);p+=4;v.setUint32(p,sr*channels*2,true);p+=4;v.setUint16(p,channels*2,true);p+=2;v.setUint16(p,16,true);p+=2;str('data');v.setUint32(p,n*channels*2,true);p+=4;const left=buf.getChannelData(0),right=channels===2?buf.getChannelData(1):left;for(let i=0;i<n;i++){for(let c=0;c<channels;c++){const sample=Math.max(-1,Math.min(1,(c?right:left)[i]));v.setInt16(p,sample<0?sample*0x8000:sample*0x7fff,true);p+=2}}return new Uint8Array(bytes)}
-async function exportWav(){if(isExporting)return;const bars=Number($('exportBars').value);if(!window.OfflineAudioContext){toast('Le rendu WAV hors ligne n’est pas pris en charge par ce navigateur.',true);return}isExporting=true;$('wavBtn').disabled=true;$('wavBtn').textContent='RENDER…';try{const count=bars*16,sr=44100,seconds=count*(60/state.bpm/4),duration=seconds+2.2;const offline=new OfflineAudioContext(2,Math.ceil(duration*sr),sr),engine=createAudio(offline,offline.destination),seq=sequenceForSteps(count);let at=.015;for(let i=0;i<seq.length;i++){const {pattern,step}=seq[i],pat=state.patterns[pattern],dt=stepDuration(step),prevStep=(step-1+pat.length)%pat.length,prev=pat.bass[prevStep].on?pat.bass[prevStep].note:null;fireStep(engine,pattern,step,at,dt,prev);at+=dt}const buffer=await offline.startRendering();const filename=`Rave-Generator-2-${state.bpm}bpm-${bars}bars.wav`,blob=new Blob([wavBytes(buffer)],{type:'audio/wav'});rememberWav(blob,filename);download(blob,filename);toast(`WAV exporté · ${bars} mesures · 44,1 kHz / stéréo / 16-bit`)}catch(e){console.error(e);toast('Erreur export WAV : '+e.message,true)}finally{isExporting=false;$('wavBtn').disabled=false;$('wavBtn').textContent='↓ EXPORT WAV'}}
+async function exportWav(){if(isExporting)return;const bars=Number($('exportBars').value);if(!window.OfflineAudioContext){toast('Le rendu WAV hors ligne n’est pas pris en charge par ce navigateur.',true);return}isExporting=true;$('wavBtn').disabled=true;$('wavBtn').textContent='RENDER…';try{const bpm=state.bpm,count=bars*16,sr=44100,seconds=count*(60/bpm/4),duration=seconds+2.2;const offline=new OfflineAudioContext(2,Math.ceil(duration*sr),sr),engine=createAudio(offline,offline.destination),seq=sequenceForSteps(count);let at=.015;for(let i=0;i<seq.length;i++){const {pattern,step}=seq[i],pat=state.patterns[pattern],dt=stepDuration(step),prevStep=(step-1+pat.length)%pat.length,prev=pat.bass[prevStep].on?pat.bass[prevStep].note:null;fireStep(engine,pattern,step,at,dt,prev);at+=dt}const buffer=await offline.startRendering();const filename=`Rave-Generator-2-${bpm}bpm-${bars}bars.wav`,blob=new Blob([wavBytes(buffer)],{type:'audio/wav'});rememberWav(blob,filename);download(blob,filename);toast(`WAV exporté · ${bars} mesures · 44,1 kHz / stéréo / 16-bit`)}catch(e){console.error(e);toast('Erreur export WAV : '+e.message,true)}finally{isExporting=false;$('wavBtn').disabled=false;$('wavBtn').textContent='↓ EXPORT WAV'}}
 function varlen(n){let b=n&0x7f;const arr=[];while(n>>=7){b<<=8;b|=((n&0x7f)|0x80)}for(;;){arr.push(b&255);if(b&0x80)b>>=8;else break}return arr}
 function ascii(s){return Array.from(s).map(x=>x.charCodeAt(0)&255)}
 function word(n){return [(n>>8)&255,n&255]}
 function dword(n){return [(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255]}
 function midiChunk(type,data){return [...ascii(type),...dword(data.length),...data]}
 function exportMidi(){const bars=Number($('exportBars').value),seq=sequenceForSteps(bars*16),ppq=480,tempo=Math.round(6e7/state.bpm),tempoEv=[0,255,81,3,(tempo>>16)&255,(tempo>>8)&255,tempo&255,0,255,47,0],midiNotes=[36,38,39,37,41,45,48,42,46,49,51];const chunks=[midiChunk('MTrk',tempoEv)];
- for(let t=0;t<12;t++){const events=[];const channel=t===11?0:9;for(let idx=0;idx<seq.length;idx++){const {pattern,step}=seq[idx],p=state.patterns[pattern],swing=step%2?state.swing/100*.42*120:0,tick=idx*120+Math.round(swing),vel=t===11?(p.bass[step].accent?118:90):Math.round((p.drums[t]?.[step]||0)*34+14);if(t===11){const b=p.bass[step];if(!b.on)continue;const note=b.note;events.push({tick,order:1,data:[0x90|channel,note,vel]});events.push({tick:tick+(b.slide?178:105),order:0,data:[0x80|channel,note,0]})}else if(p.drums[t][step]){events.push({tick,order:1,data:[0x90|channel,midiNotes[t],vel]});events.push({tick:tick+65,order:0,data:[0x80|channel,midiNotes[t],0]})}}
+ for(let t=0;t<12;t++){const events=[];const channel=t===11?0:9;const track=state.tracks[t],audible=!track.mute&&(!state.tracks.some(x=>x.solo)||track.solo);for(let idx=0;idx<seq.length;idx++){if(!audible)break;const {pattern,step}=seq[idx],p=state.patterns[pattern],swing=step%2?state.swing/100*.42*120:0,tick=idx*120+Math.round(swing),vel=t===11?(p.bass[step].accent?118:90):Math.round((p.drums[t]?.[step]||0)*34+14);if(t===11){const b=p.bass[step];if(!b.on)continue;const note=b.note;events.push({tick,order:1,data:[0x90|channel,note,vel]});events.push({tick:tick+(b.slide?178:105),order:0,data:[0x80|channel,note,0]})}else if(p.drums[t][step]){events.push({tick,order:1,data:[0x90|channel,midiNotes[t],vel]});events.push({tick:tick+65,order:0,data:[0x80|channel,midiNotes[t],0]})}}
  events.sort((a,b)=>a.tick-b.tick||a.order-b.order);let last=0,bytes=[...varlen(0),255,3,TRACKS[t].short.length,...ascii(TRACKS[t].short)];for(const e of events){bytes.push(...varlen(e.tick-last),...e.data);last=e.tick}bytes.push(...varlen(Math.max(0,seq.length*120-last)),255,47,0);chunks.push(midiChunk('MTrk',bytes))}
  const header=[...ascii('MThd'),...dword(6),...word(1),...word(chunks.length),...word(ppq)],binary=new Uint8Array([...header,...chunks.flat()]);download(new Blob([binary],{type:'audio/midi'}),`Rave-Generator-2-${state.bpm}bpm.mid`);toast(`MIDI exporté · ${bars} mesures · 12 pistes`)}
 // Record the actual stereo master bus as uncompressed PCM WAV, not MediaRecorder WebM/MP4.
@@ -233,28 +234,31 @@ const WAV_RECORDER_WORKLET=`class RG2WaveRecorder extends AudioWorkletProcessor 
 registerProcessor('rg2-wave-recorder',RG2WaveRecorder);`;
 function wavFromChunks(chunks,frames,sr){
  if(!frames)throw Error('Aucun échantillon audio enregistré');
- const bytes=new ArrayBuffer(44+frames*4),v=new DataView(bytes);
+ const bytes=new ArrayBuffer(44),v=new DataView(bytes);
  let p=0;
  const label=x=>{for(let i=0;i<x.length;i++)v.setUint8(p++,x.charCodeAt(i))};
  label('RIFF');v.setUint32(p,36+frames*4,true);p+=4;label('WAVE');label('fmt ');
  v.setUint32(p,16,true);p+=4;v.setUint16(p,1,true);p+=2;v.setUint16(p,2,true);p+=2;
  v.setUint32(p,sr,true);p+=4;v.setUint32(p,sr*4,true);p+=4;v.setUint16(p,4,true);p+=2;v.setUint16(p,16,true);p+=2;
  label('data');v.setUint32(p,frames*4,true);p+=4;
- for(const chunk of chunks){const {left,right}=chunk;for(let i=0;i<left.length;i++){
-  let a=Math.max(-1,Math.min(1,left[i])),b=Math.max(-1,Math.min(1,right[i]));
-  v.setInt16(p,a<0?a*32768:a*32767,true);p+=2;
-  v.setInt16(p,b<0?b*32768:b*32767,true);p+=2;
- }}
- return new Blob([bytes],{type:'audio/wav'});
+ return new Blob([bytes,...chunks],{type:'audio/wav'});
 }
 function appendWavChunk(capture,left,right){
- if(capture.frames>=WAV_RECORD_LIMIT_SECONDS*capture.sampleRate||!left?.length)return;
- const l=new Float32Array(left),r=new Float32Array(right||left);
- capture.chunks.push({left:l,right:r});capture.frames+=l.length;
+ if(!left?.length)return;
+ const available=WAV_RECORD_LIMIT_SECONDS*capture.sampleRate-capture.frames;
+ const n=Math.min(available,left.length);
+ if(n<=0)return;
+ const pcm=new Uint8Array(n*4),view=new DataView(pcm.buffer);
+ const encode=x=>{x=Number.isFinite(x)?Math.max(-1,Math.min(1,x)):0;return x<0?x*32768:x*32767};
+ for(let i=0;i<n;i++){
+  view.setInt16(i*4,encode(left[i]),true);
+  view.setInt16(i*4+2,encode(right?.[i]??left[i]),true);
+ }
+ capture.chunks.push(pcm);capture.frames+=n;
 }
 function updateWavRecordStatus(){
  if(!wavCapture)return;
- const seconds=Math.floor((performance.now()-recordStarted)/1000);
+ const seconds=Math.floor(wavCapture.frames/wavCapture.sampleRate);
  $('recStatus').textContent='WAV '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
  if(seconds>=WAV_RECORD_LIMIT_SECONDS)void finishWavRecording();
 }
@@ -305,7 +309,7 @@ async function finishWavRecording(){
  $('recordBtn').disabled=true;
  $('recordBtn').textContent='ENCODAGE WAV…';
  try{
-  audio?.analyser.disconnect(capture.node);
+  try{audio?.analyser.disconnect(capture.node)}catch(e){console.warn('Capture déjà déconnectée',e)}
   if(capture.mode==='worklet'){
    await Promise.race([
     new Promise(resolve=>{
@@ -329,6 +333,7 @@ async function finishWavRecording(){
   toast(`WAV téléchargé · ${seconds} s · ${capture.sampleRate/1000} kHz · stéréo / 16 bits`);
  }catch(e){console.error(e);toast('Enregistrement WAV : '+e.message,true)}
  finally{
+  try{capture.node.disconnect()}catch(e){}try{capture.sink.disconnect()}catch(e){}if(capture.node.port)capture.node.port.onmessage=null;if('onaudioprocess' in capture.node)capture.node.onaudioprocess=null;
   capture.chunks.length=0;wavCapture=null;
   $('recordBtn').disabled=false;$('recordBtn').classList.remove('recording');
   $('recordBtn').textContent='● REC WAV';$('recStatus').textContent='OFF';
@@ -420,7 +425,7 @@ $('arrangeSlots').addEventListener('change',e=>{if(e.target.hasAttribute('data-s
 $('resetSongBtn').addEventListener('click',()=>{state.slots=range(8).map(i=>({pattern:i,repeats:1}));renderArrange();safeSave();toast('Arrangement réinitialisé')});
 $('loadPresetBtn').addEventListener('click',()=>applyPreset($('presetSelect').value));$('saveProjectBtn').addEventListener('click',exportProject);$('importProjectBtn').addEventListener('click',()=>$('projectInput').click());$('projectInput').addEventListener('change',async(e)=>{await importProject(e.target.files?.[0]);e.target.value=''});
 $('btnHelp').addEventListener('click',()=>{const help=$('helpSection');help.classList.toggle('hidden');if(!help.classList.contains('hidden'))help.scrollIntoView({behavior:'smooth',block:'nearest'})});
-window.addEventListener('keydown',e=>{const tag=document.activeElement?.tagName;if(e.code==='Space'&&!(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA'||tag==='BUTTON')){e.preventDefault();play()}if(e.key==='Escape'&&isPlaying)stop()});
+window.addEventListener('keydown',e=>{const tag=document.activeElement?.tagName;if(e.repeat&&e.code==='Space')return;if(e.code==='Space'&&!(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA'||tag==='BUTTON')){e.preventDefault();play()}if(e.key==='Escape'&&isPlaying)stop()});
 window.addEventListener('beforeunload',e=>{if(isPlaying||!!wavCapture){e.preventDefault();e.returnValue=''}});
 // Note list and first state
 $('bassNote').innerHTML=range(49).map(i=>`<option value="${i+24}">${noteText(i+24)}</option>`).join('');$('editTrack').innerHTML=TRACKS.map((t,i)=>`<option value="${i}">${t.name}</option>`).join('');
