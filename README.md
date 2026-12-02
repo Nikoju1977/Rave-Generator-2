@@ -10,6 +10,12 @@ Une groovebox de création rave et acid : 11 percussions synthétisées, une bas
 
 [English overview](#english-overview) · [Démarrage rapide](#quickstart--démarrage-rapide) · [Issues](https://github.com/Nikoju1977/Rave-Generator-2/issues)
 
+## Qualité et maintenance — 2 décembre 2026
+
+- [Dernière CI antérieure](https://github.com/Nikoju1977/Rave-Generator-2/actions/runs/46535583204) : échec du contrôle textuel de l'ancien encodeur WAV, test navigateur non exécuté dans ce run.
+- Nouveau contrôle proposé : échantillons stéréo, saturation, valeurs non finies et structure RIFF réellement produits par le code de capture. Exécuter `node tests/check.cjs` puis `node tests/browser-smoke.cjs` avec Node 22, Python et Chromium installés. La capture temps réel sur matériel reste à tester.
+- [AutoCoder Studio Niko](https://github.com/Nikoju1977/AutoCoder-Studio-Niko) : inventaire et audit public, sans garantie de correction automatique.
+
 > **À essayer en premier :** programmer un groove acid, enregistrer le master avec REC WAV puis comparer le fichier obtenu avec un EXPORT WAV hors ligne. Aucun compte externe n'est nécessaire pour ces deux opérations.
 
 ## Parcours de validation reproductible / Reproducible audio check
