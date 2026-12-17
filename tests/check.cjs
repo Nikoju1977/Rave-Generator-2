@@ -34,3 +34,26 @@ const sw=fs.readFileSync(path.join(__dirname,'..','sw.js'),'utf8');
 const cache=sw.match(/const CACHE=['"]([^'"]+)['"]/);
 assert(cache&&/^rave-generator-2-[a-z0-9-]+$/.test(cache[1]),'PWA cache is versioned');
 console.log('PASS Rave Generator 2: UI controls, script syntax, safe import and WAV engines');
+
+async function verifyOfflineScope(scope){
+ const listeners={},deleted=[],writes=[],store=new Map();
+ const key=x=>new URL(typeof x==='string'?x:x.url,scope).href;
+ const cache={match:async x=>store.get(key(x))?.clone(),put:async(x,r)=>{writes.push(key(x));store.set(key(x),r.clone());}};
+ let online=true;
+ const network=async req=>{if(!online)throw Error('offline');return new Response('fresh '+key(req));};
+ vm.runInNewContext(sw,{URL,Response,Set,Promise,fetch:network,caches:{
+  keys:async()=>['rave-generator-2-v33-mastering','rave-generator-2-v36-isolated','foreign-app'],
+  delete:async k=>deleted.push(k),open:async k=>{assert.equal(k,'rave-generator-2-v36-isolated');return cache;}
+ },self:{registration:{scope},clients:{claim:async()=>{}},addEventListener:(n,fn)=>listeners[n]=fn}});
+ let work;listeners.activate({waitUntil:p=>work=p});await work;assert.deepEqual(deleted,['rave-generator-2-v33-mastering']);
+ function request(uri,method='GET'){let handled;listeners.fetch({request:{url:key(uri),method,mode:'navigate'},respondWith:p=>handled=p});return handled;}
+ for(const uri of ['/another-app/index.html','api/private','https://foreign.example/index.html'])assert.equal(request(uri),undefined);
+ assert.equal(request('index.html','POST'),undefined);
+ const home=await request('index.html');assert.equal(await home.text(),'fresh '+key('index.html'));
+ await request('index.html?private=1');assert.deepEqual(writes,[key('index.html')]);
+ const encoder=await request('vendor/lame.min.js');assert.equal(await encoder.text(),'fresh '+key('vendor/lame.min.js'));
+ online=false;
+ assert.equal(await (await request('./')).text(),'fresh '+key('index.html'));
+ assert.equal(await (await request('vendor/lame.min.js')).text(),'fresh '+key('vendor/lame.min.js'));
+}
+Promise.all(['https://studio.example/','https://studio.example/Rave-Generator-2/'].map(verifyOfflineScope)).then(()=>console.log('PASS isolated offline cache, home and local MP3 encoder')).catch(e=>{console.error(e);process.exitCode=1;});
